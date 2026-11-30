@@ -221,4 +221,55 @@ describe('VTrace', () => {
 
     expect(vtrace.getSVG().length).toBeGreaterThan(0);
   });
+
+  it('folds path transforms, relative coordinates, and repeated commands into the extracted path', () => {
+    const vtrace = new VTrace(createImageData(1, 1, [255, 255, 255, 255]));
+    const inner = 'm 1 1 l 2 0 l 0 2 z';
+
+    (vtrace as unknown as {_pathData: string; _processed: boolean})._pathData =
+      `<path transform="translate(10 20)" d="M 0 0 3 0 3 3 ${inner}"/>`;
+    (vtrace as unknown as {_processed: boolean})._processed = true;
+
+    expect(vtrace.getSVGPath({x: 2, y: 2}, {x: 1, y: 1})).toBe(
+      'M 21 41 L 27 41 L 27 47 M 29 49 L 33 49 L 33 53 Z',
+    );
+  });
+
+  it('defaults the translate y coordinate to zero', () => {
+    const vtrace = new VTrace(createImageData(1, 1, [255, 255, 255, 255]));
+
+    (vtrace as unknown as {_pathData: string; _processed: boolean})._pathData =
+      '<path transform="translate(5)" d="M 0 0 H 4 V 4 H 0 Z"/>';
+    (vtrace as unknown as {_processed: boolean})._processed = true;
+
+    expect(vtrace.getSVGPath()).toBe('M 5 0 L 9 0 L 9 4 L 5 4 Z');
+  });
+
+  it('renders path tags, symbols, and auto colors', () => {
+    const image = createImageData(2, 2, [0, 0, 0, 255]);
+    const vtrace = new VTrace(image, {threshold: 128, turdSize: 0});
+    const inverted = new VTrace(image, {
+      threshold: 128,
+      turdSize: 0,
+      blackOnWhite: false,
+    });
+
+    expect(vtrace.getPathTag()).toContain('fill="black"');
+    expect(inverted.getPathTag()).toContain('fill="white"');
+    expect(vtrace.getPathTag(undefined)).toContain('fill="undefined"');
+    expect(vtrace.getSymbol('icon')).toMatch(
+      /^<symbol viewBox="0 0 2 2" id="icon"><path d=".+" stroke="none" fill="" fill-rule="evenodd"\/><\/symbol>$/,
+    );
+  });
+
+  it('uses the configured output scaling for getSVG', () => {
+    const vtrace = new VTrace(createImageData(2, 2, [0, 0, 0, 255]), {
+      threshold: 128,
+      turdSize: 0,
+      width: 4,
+      height: 8,
+    });
+
+    expect(vtrace.getSVG()).toContain(vtrace.getSVGPath());
+  });
 });

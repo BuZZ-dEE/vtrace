@@ -83,6 +83,17 @@
     "testPathIgnorePatterns": [
       "<rootDir>/dist/"
     ],
+    "coveragePathIgnorePatterns": [
+      "<rootDir>/src/vtracer-embedded.ts"
+    ],
+    "coverageThreshold": {
+      "global": {
+        "statements": 82,
+        "branches": 68,
+        "functions": 74,
+        "lines": 77
+      }
+    },
     "maxConcurrency": 10,
     "maxWorkers": 1
   },
