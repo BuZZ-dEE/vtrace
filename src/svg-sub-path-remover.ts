@@ -67,6 +67,7 @@ function parseSubPaths(d: string): SubPath[] {
   let y = 0;
   let startX = 0;
   let startY = 0;
+  let pendingStart = false;
   let prevControl: Point | null = null;
 
   const closeCurrent = (end: number): void => {
@@ -89,6 +90,7 @@ function parseSubPaths(d: string): SubPath[] {
       closeCurrent(index);
       subPathStart = index;
       points = [];
+      pendingStart = true;
     }
 
     let i = 0;
@@ -97,9 +99,10 @@ function parseSubPaths(d: string): SubPath[] {
       case 'L': {
         while (i + 1 < args.length) {
           const p = absPoint(args[i], args[i + 1], isRelative, x, y);
-          if (i === 0) {
+          if (pendingStart) {
             startX = p.x;
             startY = p.y;
+            pendingStart = false;
           }
           points.push(p);
           x = p.x;
