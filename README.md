@@ -284,7 +284,7 @@ Compatibility notes:
 - `clustering` maps to VTracer 1.0 region forming: `'color-cluster'`, `'bw'`, or `'watershed'`. When `clustering` is set, it overrides `colorMode` and passes the original source pixels directly to VTracer.
 - `colorMode: 'color'` maps to VTracer 1.0 `clustering: 'color-cluster'` internally. VTracer 1.0 uses a richer color fitting and optimization pipeline than VTracer 0.6.
 - Use `clustering: 'bw'` with `binaryThreshold`, or with `adaptive`, `adaptiveWindow`, and `adaptiveT`, to use VTracer 1.0 binary thresholding instead of vtrace's legacy preprocessing.
-- Use `clustering: 'watershed'` with `watershedDetail` for VTracer 1.0's edge-aware watershed segmentation. `watershedDetail` is uncapped by VTracer 1.0 alpha.4.
+- Use `clustering: 'watershed'` with `watershedDetail` for VTracer 1.0's edge-aware watershed segmentation. `watershedDetail` is uncapped by VTracer 1.0.
 
 ## WASM Bundle Strategy
 
@@ -329,7 +329,7 @@ Requirements:
 - `wasm-bindgen` CLI version matching the Rust crate version in `rust/vtracer-wasm/Cargo.toml`; currently `0.2.126`. Install with `cargo install wasm-bindgen-cli --version 0.2.126 --locked` or your distribution package.
 - The script invokes `wasm-bindgen` directly and does not use `wasm-pack`.
 
-The embedded wrapper currently targets `vtracer` `1.0.0-alpha.4` and `visioncortex` `0.9.3`.
+The embedded wrapper currently targets `vtracer` `1.0.0` and `visioncortex` `0.9.3`.
 
 ## CI and Publishing
 
