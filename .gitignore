@@ -8,3 +8,7 @@ rust/**/target
 .history
 
 .eslintcache
+
+# jest coverage output
+/coverage/
+
