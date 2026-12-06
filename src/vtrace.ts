@@ -146,7 +146,7 @@ function getAttribute(tag: string, attribute: string): string | undefined {
 function getTranslate(tag: string): {x: number; y: number} {
   const transform = getAttribute(tag, 'transform');
   const match = transform?.match(
-    /translate\(\s*([-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?)\s*(?:,|\s)\s*([-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?)?\s*\)/i,
+    /translate\(\s*([-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?)(?:\s*(?:,|\s)\s*([-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?))?\s*\)/i,
   );
 
   return {
@@ -182,60 +182,56 @@ function transformPathData(
   const tokens =
     d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?/g) ?? [];
   const output: Array<string> = [];
+
+  const fmt = (value: number): string => formatNumber(value, precision);
+
+  const point = (
+    x: number,
+    y: number,
+    relative: boolean,
+    fromX: number,
+    fromY: number,
+  ): {x: number; y: number} => ({
+    x: relative
+      ? fromX + x * scale.x
+      : (x + pathTranslate.x) * scale.x + trans.x,
+    y: relative
+      ? fromY + y * scale.y
+      : (y + pathTranslate.y) * scale.y + trans.y,
+  });
+
   let i = 0;
   let command = '';
-
-  function transformParams(
-    sourceCommand: string,
-    values: Array<number>,
-  ): Array<string> {
-    const upperCommand = sourceCommand.toUpperCase();
-    const relative = sourceCommand !== upperCommand;
-    const transformed = [...values];
-
-    if (upperCommand === 'H') {
-      transformed[0] = relative
-        ? values[0] * scale.x
-        : (values[0] + pathTranslate.x) * scale.x + trans.x;
-    } else if (upperCommand === 'V') {
-      transformed[0] = relative
-        ? values[0] * scale.y
-        : (values[0] + pathTranslate.y) * scale.y + trans.y;
-    } else if (upperCommand === 'A') {
-      transformed[0] = values[0] * scale.x;
-      transformed[1] = values[1] * scale.y;
-      transformed[5] = relative
-        ? values[5] * scale.x
-        : (values[5] + pathTranslate.x) * scale.x + trans.x;
-      transformed[6] = relative
-        ? values[6] * scale.y
-        : (values[6] + pathTranslate.y) * scale.y + trans.y;
-    } else {
-      for (let index = 0; index < transformed.length; index += 2) {
-        transformed[index] = relative
-          ? values[index] * scale.x
-          : (values[index] + pathTranslate.x) * scale.x + trans.x;
-        transformed[index + 1] = relative
-          ? values[index + 1] * scale.y
-          : (values[index + 1] + pathTranslate.y) * scale.y + trans.y;
-      }
-    }
-
-    return transformed.map(value => formatNumber(value, precision));
-  }
+  let currentX = 0;
+  let currentY = 0;
+  let startX = 0;
+  let startY = 0;
+  let lastControlX = 0;
+  let lastControlY = 0;
+  let lastWasCubic = false;
+  let lastWasQuad = false;
 
   while (i < tokens.length) {
     if (isCommand(tokens[i])) {
       command = tokens[i++];
-      output.push(command.toUpperCase());
     }
 
     const upperCommand = command.toUpperCase();
+    const relative = command !== upperCommand;
     const paramCount = PATH_PARAM_COUNTS[upperCommand];
     if (paramCount == null) {
       break;
     }
+
     if (paramCount === 0) {
+      // Z is the only zero-parameter command; it closes the current sub-path.
+      currentX = startX;
+      currentY = startY;
+      lastWasCubic = false;
+      lastWasQuad = false;
+      if (output[output.length - 1] !== 'Z') {
+        output.push('Z');
+      }
       continue;
     }
 
@@ -251,15 +247,101 @@ function transformPathData(
         break;
       }
 
-      if (!firstSetForCommand || upperCommand === 'M') {
-        const repeatedCommand =
-          upperCommand === 'M' && !firstSetForCommand ? 'L' : upperCommand;
-        if (output[output.length - 1] !== repeatedCommand) {
-          output.push(repeatedCommand);
+      let emittedCommand = upperCommand;
+      let params: Array<string> = [];
+
+      if (upperCommand === 'H') {
+        currentX = relative
+          ? currentX + values[0] * scale.x
+          : (values[0] + pathTranslate.x) * scale.x + trans.x;
+        emittedCommand = 'L';
+        params = [fmt(currentX), fmt(currentY)];
+      } else if (upperCommand === 'V') {
+        currentY = relative
+          ? currentY + values[0] * scale.y
+          : (values[0] + pathTranslate.y) * scale.y + trans.y;
+        emittedCommand = 'L';
+        params = [fmt(currentX), fmt(currentY)];
+      } else if (upperCommand === 'A') {
+        const end = point(values[5], values[6], relative, currentX, currentY);
+        params = [
+          fmt(values[0] * scale.x),
+          fmt(values[1] * scale.y),
+          fmt(values[2]),
+          fmt(values[3]),
+          fmt(values[4]),
+          fmt(end.x),
+          fmt(end.y),
+        ];
+        currentX = end.x;
+        currentY = end.y;
+      } else {
+        let control: {x: number; y: number} | null = null;
+        let end: {x: number; y: number};
+
+        if (upperCommand === 'C') {
+          const c1 = point(values[0], values[1], relative, currentX, currentY);
+          const c2 = point(values[2], values[3], relative, currentX, currentY);
+          end = point(values[4], values[5], relative, currentX, currentY);
+          params = [fmt(c1.x), fmt(c1.y), fmt(c2.x), fmt(c2.y)];
+          control = c2;
+        } else if (upperCommand === 'S') {
+          const c1 =
+            lastWasCubic || lastWasQuad
+              ? {
+                  x: 2 * currentX - lastControlX,
+                  y: 2 * currentY - lastControlY,
+                }
+              : {x: currentX, y: currentY};
+          const c2 = point(values[0], values[1], relative, currentX, currentY);
+          end = point(values[2], values[3], relative, currentX, currentY);
+          params = [fmt(c1.x), fmt(c1.y), fmt(c2.x), fmt(c2.y)];
+          emittedCommand = 'C';
+          control = c2;
+        } else if (upperCommand === 'Q') {
+          const c1 = point(values[0], values[1], relative, currentX, currentY);
+          end = point(values[2], values[3], relative, currentX, currentY);
+          params = [fmt(c1.x), fmt(c1.y)];
+          control = c1;
+        } else if (upperCommand === 'T') {
+          const c1 =
+            lastWasCubic || lastWasQuad
+              ? {
+                  x: 2 * currentX - lastControlX,
+                  y: 2 * currentY - lastControlY,
+                }
+              : {x: currentX, y: currentY};
+          end = point(values[0], values[1], relative, currentX, currentY);
+          params = [fmt(c1.x), fmt(c1.y)];
+          emittedCommand = 'Q';
+          control = c1;
+        } else {
+          if (!firstSetForCommand && upperCommand === 'M') {
+            emittedCommand = 'L';
+          }
+          end = point(values[0], values[1], relative, currentX, currentY);
+          if (upperCommand === 'M') {
+            startX = end.x;
+            startY = end.y;
+          }
+        }
+
+        params.push(fmt(end.x), fmt(end.y));
+        currentX = end.x;
+        currentY = end.y;
+        lastWasCubic = upperCommand === 'C' || upperCommand === 'S';
+        lastWasQuad = upperCommand === 'Q' || upperCommand === 'T';
+        if (control !== null) {
+          lastControlX = control.x;
+          lastControlY = control.y;
         }
       }
 
-      output.push(...transformParams(command, values));
+      if (output[output.length - 1] !== emittedCommand) {
+        output.push(emittedCommand);
+      }
+      output.push(...params);
+
       i += paramCount;
       firstSetForCommand = false;
     }
